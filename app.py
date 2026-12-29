@@ -180,164 +180,226 @@ def _page(inner, script, data, text_color):
             "color:" + text_color + ";background:transparent\">" + inner +
             "<script>var D=" + json.dumps(data) + ";" + script + "</script></body></html>")
 
-JS_ELECTRONS = r"""
-var cv=document.getElementById('c'),g=cv.getContext('2d'),W=cv.width,H=cv.height,t0=null;
-var A1='#3B82F6',A2='#F97316',TAU=6.2832;
+JS_COMMON = r"""
+var cv=document.getElementById('c'),g=cv.getContext('2d'),TAU=6.2832,A1='#3B82F6',A2='#F97316',t0=null;
+var W=+cv.getAttribute('width'),H=+cv.getAttribute('height'),dpr=window.devicePixelRatio||1;
+cv.width=W*dpr;cv.height=H*dpr;g.scale(dpr,dpr);
 function ease(x){return x<0?0:(x>1?1:x*x*(3-2*x));}
-function atom(x,y,r,col,sym,badge){
-  var gr=g.createRadialGradient(x-r*0.3,y-r*0.3,r*0.1,x,y,r);
-  gr.addColorStop(0,'rgba(255,255,255,0.45)');gr.addColorStop(1,col);
-  g.beginPath();g.arc(x,y,r,0,TAU);g.fillStyle=col;g.fill();
-  g.beginPath();g.arc(x,y,r,0,TAU);g.fillStyle=gr;g.fill();
-  g.fillStyle='#FFFFFF';g.font='bold 26px system-ui,Arial';g.textAlign='center';g.textBaseline='middle';g.fillText(sym,x,y);
-  if(badge){g.beginPath();g.arc(x+r*0.78,y-r*0.78,13,0,TAU);g.fillStyle='#FFFFFF';g.fill();
-    g.lineWidth=2;g.strokeStyle=col;g.stroke();g.fillStyle=col;g.font='bold 18px system-ui,Arial';g.fillText(badge,x+r*0.78,y-r*0.78+1);}
+function lerp(a,b,u){return a+(b-a)*u;}
+function rr(x,y,w,h,r){g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();}
+function atom(x,y,r,col,sym,glow){
+  g.save();if(glow){g.shadowColor=col;g.shadowBlur=glow;}
+  var gr=g.createRadialGradient(x-r*0.35,y-r*0.35,r*0.1,x,y,r);
+  gr.addColorStop(0,'rgba(255,255,255,0.6)');gr.addColorStop(0.4,col);gr.addColorStop(1,col);
+  g.beginPath();g.arc(x,y,r,0,TAU);g.fillStyle=gr;g.fill();g.restore();
+  g.fillStyle='#FFFFFF';g.font='bold '+Math.round(r*0.58)+'px system-ui,Arial';g.textAlign='center';g.textBaseline='middle';g.fillText(sym,x,y+1);
 }
-function electron(x,y){g.beginPath();g.arc(x,y,7,0,TAU);g.fillStyle='#FACC15';g.fill();g.lineWidth=1.5;g.strokeStyle='#92400E';g.stroke();}
-function note(txt){g.fillStyle=D.text;g.font='16px system-ui,Arial';g.textAlign='center';g.textBaseline='middle';g.fillText(txt,W/2,H-22);}
+function electron(x,y,s){s=s||1;g.save();g.shadowColor='#FACC15';g.shadowBlur=14;g.beginPath();g.arc(x,y,7*s,0,TAU);g.fillStyle='#FDE047';g.fill();g.restore();
+  g.lineWidth=1.5;g.strokeStyle='#B45309';g.beginPath();g.arc(x,y,7*s,0,TAU);g.stroke();}
+function ring(x,y,r){g.beginPath();g.arc(x,y,r,0,TAU);g.strokeStyle=D.text;g.globalAlpha=0.25;g.lineWidth=1.5;g.setLineDash([4,5]);g.stroke();g.setLineDash([]);g.globalAlpha=1;}
+function steps(cur,labels){for(var k=0;k<labels.length;k++){var cx=30+k*232,on=k<=cur;
+  g.beginPath();g.arc(cx,26,13,0,TAU);g.fillStyle=on?D.primary:'rgba(128,128,128,0.3)';g.fill();
+  g.fillStyle=on?D.btn:D.text;g.font='bold 14px system-ui,Arial';g.textAlign='center';g.textBaseline='middle';g.fillText(k+1,cx,27);
+  g.fillStyle=D.text;g.globalAlpha=on?1:0.5;g.font=(k===cur?'bold ':'')+'15px system-ui,Arial';g.textAlign='left';g.fillText(labels[k],cx+20,27);g.globalAlpha=1;}}
+function note(txt){g.font='15px system-ui,Arial';var w=Math.min(W-16,g.measureText(txt).width+34);
+  rr((W-w)/2,H-46,w,32,16);g.fillStyle=D.box;g.fill();g.lineWidth=1.5;g.strokeStyle=D.primary;g.stroke();
+  g.fillStyle=D.text;g.textAlign='center';g.textBaseline='middle';g.fillText(txt,W/2,H-30);}
+function arrow(x,y,len,dir,col,w){w=w||5;g.strokeStyle=col;g.fillStyle=col;g.lineWidth=w;g.lineCap='round';g.beginPath();g.moveTo(x,y);g.lineTo(x+dir*len,y);g.stroke();
+  g.beginPath();g.moveTo(x+dir*(len+13),y);g.lineTo(x+dir*len,y-9);g.lineTo(x+dir*len,y+9);g.closePath();g.fill();}
+"""
+
+JS_ELECTRONS = r"""
+var x1=190,x2=530,y=150,r1=44,r2=48,SLOTS=[-1.9,-1.15,-0.4,0.35,1.1,1.85];
+function lab(x,yy,txt,c){g.fillStyle=c;g.font='bold 14px system-ui,Arial';g.textAlign='center';g.textBaseline='middle';g.fillText(txt,x,yy);}
+function pulls(X1,X2,al){g.globalAlpha=al;var wob=1+0.07*Math.sin(Date.now()/140);
+  arrow(X1+8,y-98,D.en1*20,-1,A1,2+D.en1*1.2);arrow(X2-8,y-98,D.en2*20*wob,1,A2,2+D.en2*1.2);g.globalAlpha=1;}
+function ionic(p){
+  var conv=ease((p-6.4)/1.3),close=conv*30,X1=x1+close,X2=x2-close,R1=lerp(r1,r1*0.8,conv),R2=lerp(r2,r2*1.1,conv);
+  steps(p<3?0:(p<6.4?1:2),['Neutral atoms','Electron transfer','Ionic bond']);
+  ring(X1,y,R1+20);ring(X2,y,R2+20);
+  pulls(X1,X2,(1-conv)*ease(p/1.2));
+  atom(X1,y,R1,A1,D.lo,conv*20);atom(X2,y,R2,A2,D.hi,conv*20+(p>2.5&&p<6.4?14:0));
+  if(conv<0.5){lab(X1,y+R1+18,'EN '+D.en1.toFixed(2)+' (weak pull)',A1);lab(X2,y+R2+18,'EN '+D.en2.toFixed(2)+' (strong pull)',A2);}
+  else{g.globalAlpha=ease((conv-0.5)*2);lab(X1,y+R1+18,'cation (oxidized)',A1);lab(X2,y+R2+18,'anion (reduced)',A2);g.globalAlpha=1;}
+  for(var k=0;k<SLOTS.length;k++){var a=SLOTS[k];g.globalAlpha=0.55;electron(X2+(R2+20)*Math.cos(a),y+(R2+20)*Math.sin(a),0.7);g.globalAlpha=1;}
+  var tx=X2-(R2+20),ex,ey;
+  if(p<3){var a=p*3;ex=X1+(R1+20)*Math.cos(a);ey=y+(R1+20)*Math.sin(a);
+    g.beginPath();g.arc(tx,y,9+3*Math.sin(p*5),0,TAU);g.setLineDash([3,3]);g.strokeStyle=A2;g.lineWidth=2;g.stroke();g.setLineDash([]);}
+  else if(p<5.4){var u=ease((p-3)/2.4),a0=9,sx=x1+(r1+20)*Math.cos(a0),sy=y+(r1+20)*Math.sin(a0),cy=y-110;
+    function B(v){var w=1-v;return [w*w*sx+2*w*v*((sx+tx)/2)+v*v*tx,w*w*sy+2*w*v*cy+v*v*y];}
+    var q=B(u);ex=q[0];ey=q[1];
+    for(var j=8;j>=1;j--){var qq=B(Math.max(0,u-j*0.04));g.globalAlpha=0.07*(9-j);electron(qq[0],qq[1],0.55);}g.globalAlpha=1;}
+  else{ex=tx;ey=y;}
+  electron(ex,ey);
+  if(conv>0){g.globalAlpha=conv;g.font='bold 20px system-ui,Arial';g.textAlign='center';
+    g.beginPath();g.arc(X1+R1*0.75,y-R1*0.75,14,0,TAU);g.fillStyle='#FFFFFF';g.fill();g.lineWidth=2.5;g.strokeStyle=A1;g.stroke();g.fillStyle=A1;g.fillText('+',X1+R1*0.75,y-R1*0.75+1);
+    g.beginPath();g.arc(X2+R2*0.75,y-R2*0.75,14,0,TAU);g.fillStyle='#FFFFFF';g.fill();g.lineWidth=2.5;g.strokeStyle=A2;g.stroke();g.fillStyle=A2;g.fillText('\u2212',X2+R2*0.75,y-R2*0.75+1);
+    var m=(X1+R1+X2-R2)/2,gap=(X2-R2-20)-(X1+R1+20);
+    if(gap>8){arrow(m-gap/2+4,y+R2+44,Math.max(2,gap/2-18),1,D.primary,4);arrow(m+gap/2-4,y+R2+44,Math.max(2,gap/2-18),-1,D.primary,4);}
+    if(p>7.7){var s=(p*1.6)%1;g.globalAlpha=(1-s)*0.8;g.beginPath();g.arc(m,y,6+s*34,0,TAU);g.strokeStyle=D.primary;g.lineWidth=3;g.stroke();}
+    g.globalAlpha=1;}
+  note(p<3?'\u0394EN = '+D.den.toFixed(2)+': '+D.lo+' tends to lose an electron, '+D.hi+' tends to gain one.':(p<6.4?D.hi+' has the higher EN, so it attracts the valence electron: electron transfer.':'Cation + anion: electrostatic attraction forms the ionic bond.'));
+}
+function covalent(p){
+  var pol=D.type==='polar',ap=ease(p/2),X1=x1-90*(1-ap),X2=x2+90*(1-ap);
+  var cloud=ease((p-2)/1.2),pull=pol?ease((p-4.2)/1.6):0,k=Math.min(1,D.den/1.5),shift=pull*k*95,cx=(X1+X2)/2+shift;
+  steps(p<2?0:(p<4.2?1:2),['Atoms approach','Electron sharing',pol?'Unequal sharing':'Equal sharing']);
+  pulls(X1,X2,ap);
+  if(cloud>0){g.save();g.translate(cx,y);g.scale(2.1,0.85);var cg=g.createRadialGradient(0,0,5,0,0,115);
+    cg.addColorStop(0,'rgba(250,204,21,'+(0.55*cloud)+')');cg.addColorStop(1,'rgba(250,204,21,0)');g.fillStyle=cg;g.beginPath();g.arc(0,0,115,0,TAU);g.fill();g.restore();
+    if(pull>0){g.save();g.translate(X2-24,y);g.scale(1.3,1);var dg=g.createRadialGradient(0,0,4,0,0,70);
+      dg.addColorStop(0,'rgba(249,115,22,'+(0.55*pull*k)+')');dg.addColorStop(1,'rgba(249,115,22,0)');g.fillStyle=dg;g.beginPath();g.arc(0,0,70,0,TAU);g.fill();g.restore();}}
+  atom(X1,y,r1,A1,D.lo,0);atom(X2,y,r2,A2,D.hi,pull*k*22);
+  lab(X1,y+r1+18,'EN '+D.en1.toFixed(2),A1);lab(X2,y+r2+18,'EN '+D.en2.toFixed(2),A2);
+  if(cloud>0){var b=pol?Math.min(0.92,0.3+k*0.65)*pull:0;
+    for(var j=0;j<2;j++){var ph=p*2.4+j*Math.PI,th=ph-b*Math.sin(ph);g.globalAlpha=cloud;electron(cx+215*Math.cos(th),y+72*Math.sin(th));}g.globalAlpha=1;}
+  if(pol&&pull>0.5){var al=ease((pull-0.5)*2);g.globalAlpha=al;g.font='bold 26px system-ui,Arial';g.textAlign='center';
+    g.fillStyle=A1;g.fillText('\u03b4+',X1,y-r1-22);g.fillStyle=A2;g.fillText('\u03b4\u2212',X2,y-r2-22);
+    g.fillStyle=D.text;g.font='13px system-ui,Arial';g.fillText('dipole moment (\u03bc)',(X1+X2)/2,y+r2+40);
+    arrow(X1+20,y+r2+54,(X2-X1-40)*0.8,1,D.primary,4);g.globalAlpha=1;}
+  note(p<2?'Two atoms approach: their valence orbitals begin to overlap.':(p<4.2?'Valence electrons are shared: a covalent bond forms.':(pol?'Higher EN on '+D.hi+': electron density shifts toward it \u2192 \u03b4\u2212/\u03b4+, a dipole.':'\u0394EN \u2248 0: equal sharing, even electron density, no dipole.')));
+}
 function frame(ts){
-  if(t0===null)t0=ts; var t=(ts-t0)/1000; g.clearRect(0,0,W,H);
-  var y=150,r1=44,r2=48,x1=200,x2=520;
-  if(D.type==='ionic'){
-    var p=t%9, close=ease((p-4.6)/1.2)*26, X1=x1+close, X2=x2-close, ions=p>4.2, ex,ey;
-    if(p<2.2){var a=p*3;ex=X1+(r1+18)*Math.cos(a);ey=y+(r1+18)*Math.sin(a);}
-    else if(p<4.2){var u=ease((p-2.2)/2.0),a0=2.2*3,sx=X1+(r1+18)*Math.cos(a0),sy=y+(r1+18)*Math.sin(a0),tx=X2-(r2+18),ty=y;
-      ex=sx+(tx-sx)*u;ey=sy+(ty-sy)*u-70*Math.sin(Math.PI*u);}
-    else{var an=Math.PI+(p-4.2)*3;ex=X2+(r2+18)*Math.cos(an);ey=y+(r2+18)*Math.sin(an);}
-    atom(X1,y,r1,A1,D.lo,ions?'+':null);atom(X2,y,r2,A2,D.hi,ions?'\u2212':null);electron(ex,ey);
-    if(ions){g.strokeStyle=D.text;g.globalAlpha=0.5;g.setLineDash([6,6]);g.beginPath();g.moveTo(X1+r1+4,y);g.lineTo(X2-r2-4,y);g.stroke();g.setLineDash([]);g.globalAlpha=1;}
-    note(p<2.2?'1. Two neutral atoms. '+D.lo+' has one outer electron to give.':(p<4.2?'2. '+D.hi+' pulls so hard that the electron jumps across.':'3. Ions form (+ and \u2212) and attract each other: the ionic bond.'));
-  } else {
-    var sh=D.type==='polar'?Math.min(1,D.den/1.7)*70:0, cx=(x1+x2)/2+sh;
-    g.save();g.translate(cx,y);g.scale(2.0,0.8);
-    var cg=g.createRadialGradient(0,0,5,0,0,110);cg.addColorStop(0,'rgba(250,204,21,0.50)');cg.addColorStop(1,'rgba(250,204,21,0)');
-    g.fillStyle=cg;g.beginPath();g.arc(0,0,110,0,TAU);g.fill();g.restore();
-    atom(x1,y,r1,A1,D.lo,null);atom(x2,y,r2,A2,D.hi,null);
-    var a=t*2.2;for(var k=0;k<2;k++){electron(cx+150*Math.cos(a+k*Math.PI),y+55*Math.sin(a+k*Math.PI));}
-    if(D.type==='polar'){g.font='bold 22px system-ui,Arial';g.textAlign='center';g.fillStyle=A1;g.fillText('\u03b4+',x1,y-r1-20);g.fillStyle=A2;g.fillText('\u03b4\u2212',x2,y-r2-20);}
-    note(D.type==='polar'?'Shared electrons spend more time near '+D.hi+', so partial charges appear.':'Electrons are shared evenly: no charges.');
-  }
+  if(t0===null)t0=ts;var t=(ts-t0)/1000;g.clearRect(0,0,W,H);
+  if(D.type==='ionic')ionic(t%12);else covalent(t%11);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 """
 
 JS_TUG = r"""
-var cv=document.getElementById('c'),g=cv.getContext('2d'),W=cv.width,H=cv.height,t0=null;
-var A1='#3B82F6',A2='#F97316',TAU=6.2832;
-function ease(x){return x<0?0:(x>1?1:x*x*(3-2*x));}
-function atom(x,y,r,col,sym){g.beginPath();g.arc(x,y,r,0,TAU);g.fillStyle=col;g.fill();
-  g.fillStyle='#FFFFFF';g.font='bold 24px system-ui,Arial';g.textAlign='center';g.textBaseline='middle';g.fillText(sym,x,y);}
-function arrow(x,y,len,dir,col){g.strokeStyle=col;g.fillStyle=col;g.lineWidth=5;g.beginPath();g.moveTo(x,y);g.lineTo(x+dir*len,y);g.stroke();
-  g.beginPath();g.moveTo(x+dir*(len+12),y);g.lineTo(x+dir*len,y-9);g.lineTo(x+dir*len,y+9);g.closePath();g.fill();}
 function frame(ts){
-  if(t0===null)t0=ts; var t=((ts-t0)/1000)%8; g.clearRect(0,0,W,H);
-  var y=120,x1=90,x2=630,r=42,mid=(x1+x2)/2,half=(x2-x1)/2-r-6;
-  var off=Math.min(1,D.den/2.0)*half;
-  var k=ease(t/1.2)*off+Math.sin(t*9)*Math.exp(-t*1.1)*18;
-  var kx=mid+k;
-  g.strokeStyle='#A16207';g.lineWidth=6;g.beginPath();g.moveTo(x1+r,y);g.lineTo(x2-r,y);g.stroke();
-  g.setLineDash([4,6]);g.strokeStyle=D.text;g.globalAlpha=0.45;g.lineWidth=1.5;g.beginPath();g.moveTo(mid,y-52);g.lineTo(mid,y+52);g.stroke();g.setLineDash([]);g.globalAlpha=1;
-  g.fillStyle=D.text;g.font='13px system-ui,Arial';g.textAlign='center';g.fillText('middle',mid,y+68);
-  atom(x1,y,r,A1,D.lo);atom(x2,y,r,A2,D.hi);
-  g.beginPath();g.arc(kx,y,11,0,TAU);g.fillStyle='#DC2626';g.fill();g.lineWidth=2;g.strokeStyle='#fff';g.stroke();
-  arrow(x1+8,y-62,D.en1*20,-1,A1);arrow(x2-8,y-62,D.en2*20,1,A2);
+  if(t0===null)t0=ts;var t=((ts-t0)/1000)%9;g.clearRect(0,0,W,H);
+  var y=120,x1=90,x2=630,r=42,mid=(x1+x2)/2,half=(x2-x1)/2-r-6,off=Math.min(1,D.den/2.0)*half;
+  var k=ease((t-0.6)/1.4)*off+(t>2?Math.sin((t-2)*10)*Math.exp(-(t-2)*1.3)*10:0),kx=mid+k;
+  var sh=(t>0.4&&t<2.2)?Math.sin(t*45)*1.6:0,g1=ease(t/0.8);
+  g.lineCap='round';g.strokeStyle='#92400E';g.lineWidth=9;g.beginPath();g.moveTo(x1+r,y);g.lineTo(x2-r,y);g.stroke();
+  g.strokeStyle='#D6A354';g.lineWidth=9;g.setLineDash([5,9]);g.beginPath();g.moveTo(x1+r,y);g.lineTo(x2-r,y);g.stroke();g.setLineDash([]);
+  g.setLineDash([4,6]);g.strokeStyle=D.text;g.globalAlpha=0.4;g.lineWidth=1.5;g.beginPath();g.moveTo(mid,y-58);g.lineTo(mid,y+58);g.stroke();g.setLineDash([]);g.globalAlpha=1;
+  g.fillStyle=D.text;g.font='13px system-ui,Arial';g.textAlign='center';g.fillText('middle',mid,y+74);
+  atom(x1+sh,y,r,A1,D.lo,t>2.2?0:10);atom(x2+sh,y,r,A2,D.hi,t>2.2?0:10);
+  g.save();g.shadowColor='#DC2626';g.shadowBlur=16;g.beginPath();g.arc(kx,y,12,0,TAU);g.fillStyle='#DC2626';g.fill();g.restore();
+  g.lineWidth=2.5;g.strokeStyle='#FFFFFF';g.beginPath();g.arc(kx,y,12,0,TAU);g.stroke();
+  arrow(x1+8,y-66,D.en1*20*g1,-1,A1,6);arrow(x2-8,y-66,D.en2*20*g1,1,A2,6);
   g.fillStyle=D.text;g.font='bold 15px system-ui,Arial';g.textAlign='center';
   g.fillText('pull (EN) = '+D.en1.toFixed(2),x1,y+r+26);g.fillText('pull (EN) = '+D.en2.toFixed(2),x2,y+r+26);
-  g.font='16px system-ui,Arial';
-  g.fillText('\u0394EN = '+D.den.toFixed(2)+(D.den<0.05?'  (a perfect tie: the knot stays in the middle)':'  (the knot moves toward '+D.hi+')'),W/2,H-18);
+  note('\u0394EN = '+D.den.toFixed(2)+(D.den<0.05?': a perfect tie, the knot stays in the middle':': the knot moves toward '+D.hi));
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 """
 
 JS_TREE = r"""
-var N=D.nodes,P=D.path,W=720,H=330,slot=0,pos={};
+var N=D.nodes,P=D.path,pos={},slot=0,maxd=0;
 function leaves(i){return N[i].leaf?1:leaves(N[i].l)+leaves(N[i].r);}
-var L=leaves(0);
-function lay(i,d){var n=N[i];if(n.leaf){pos[i]={x:(slot+0.5)*W/L,y:48+d*100};slot++;return pos[i].x;}
-  var a=lay(n.l,d+1),b=lay(n.r,d+1);pos[i]={x:(a+b)/2,y:48+d*100};return pos[i].x;}
+var L=leaves(0),bw=Math.min(190,W/L-14);
+function lay(i,d){var n=N[i];if(d>maxd)maxd=d;if(n.leaf){pos[i]={x:(slot+0.5)*W/L,d:d};slot++;return pos[i].x;}
+  var a=lay(n.l,d+1),b=lay(n.r,d+1);pos[i]={x:(a+b)/2,d:d};return pos[i].x;}
 lay(0,0);
-var COL={nonpolar:'#047857',polar:'#1D4ED8',ionic:'#C2410C'};
-function draw(step){
-  var on={},e={},sv='';for(var s=0;s<=step&&s<P.length;s++){on[P[s]]=1;if(s>0)e[P[s-1]+'>'+P[s]]=1;}
-  var o='<svg viewBox="0 0 '+W+' '+H+'" width="100%" style="max-width:720px">';
-  for(var i=0;i<N.length;i++){var n=N[i];if(n.leaf)continue;
-    [[n.l,'yes'],[n.r,'no']].forEach(function(c){var a=pos[i],b=pos[c[0]],hot=e[i+'>'+c[0]];
-      o+='<line x1="'+a.x+'" y1="'+(a.y+22)+'" x2="'+b.x+'" y2="'+(b.y-22)+'" stroke="'+(hot?D.primary:D.text)+'" stroke-width="'+(hot?5:1.5)+'" opacity="'+(hot?1:0.35)+'"/>';
-      o+='<text x="'+((a.x+b.x)/2+(b.x<a.x?-14:14))+'" y="'+((a.y+b.y)/2)+'" font-size="13" fill="'+D.text+'" text-anchor="middle">'+c[1]+'</text>';});}
-  for(var i=0;i<N.length;i++){var n=N[i],q=pos[i],hot=on[i];
-    if(n.leaf){var col=COL[n.cls]||D.primary;
-      o+='<rect x="'+(q.x-62)+'" y="'+(q.y-22)+'" width="124" height="44" rx="12" fill="'+(hot?col:D.box)+'" stroke="'+col+'" stroke-width="'+(hot?4:2)+'"/>';
-      o+='<text x="'+q.x+'" y="'+(q.y+5)+'" font-size="15" font-weight="700" text-anchor="middle" fill="'+(hot?'#fff':col)+'">'+n.cls+'</text>';}
-    else{o+='<rect x="'+(q.x-116)+'" y="'+(q.y-22)+'" width="232" height="44" rx="12" fill="'+(hot?D.primary:D.box)+'" stroke="'+D.primary+'" stroke-width="'+(hot?4:2)+'"/>';
-      o+='<text x="'+q.x+'" y="'+(q.y+5)+'" font-size="14" font-weight="700" text-anchor="middle" fill="'+(hot?D.btn:D.text)+'">'+n.f+' > '+n.t+' ?'+'</text>';
-      if(hot&&D.vals[i]!==undefined){o+='<text x="'+q.x+'" y="'+(q.y+42)+'" font-size="13" text-anchor="middle" fill="'+D.primary+'" font-weight="700">your pair: '+D.vals[i]+'</text>';}}}
-  o+='</svg>';document.getElementById('t').innerHTML=o;
-  var fin=step>=P.length-1;document.getElementById('m').innerHTML=fin?'Answer: <b style="color:'+(COL[N[P[P.length-1]].cls]||D.primary)+'">'+N[P[P.length-1]].cls+'</b>':'Asking question '+(step+1)+' of '+(P.length-1)+'...';}
-var st=0;draw(0);
-setInterval(function(){st++;if(st>P.length+2)st=0;draw(Math.min(st,P.length-1));},1100);
-"""
-
-JS_LATTICE = r"""
-var cv=document.getElementById('c'),g=cv.getContext('2d'),W=cv.width,H=cv.height,TAU=6.2832;
-var n=4,pts=[],i,j,k;
-for(i=0;i<n;i++)for(j=0;j<n;j++)for(k=0;k<n;k++)pts.push({x:i-1.5,y:j-1.5,z:k-1.5,cat:((i+j+k)%2===0),ix:[i,j,k]});
-var ay=0.6,ax=-0.45,drag=false,lx=0,ly=0,auto=true,tPrev=null;
-cv.addEventListener('pointerdown',function(e){drag=true;auto=false;lx=e.clientX;ly=e.clientY;});
-window.addEventListener('pointerup',function(){drag=false;});
-window.addEventListener('pointermove',function(e){if(!drag)return;ay+=(e.clientX-lx)*0.01;ax+=(e.clientY-ly)*0.01;lx=e.clientX;ly=e.clientY;});
-function proj(p){var x=p.x*Math.cos(ay)+p.z*Math.sin(ay),z=-p.x*Math.sin(ay)+p.z*Math.cos(ay);
-  var y=p.y*Math.cos(ax)-z*Math.sin(ax);z=p.y*Math.sin(ax)+z*Math.cos(ax);
-  var s=9/(9-z*1.0);return {X:W/2+x*62*s,Y:H/2+y*62*s,Z:z,S:s};}
+var DY=(H-60-120)/Math.max(1,maxd);for(var i in pos)pos[i].y=64+pos[i].d*DY;
+var COL={nonpolar:'#047857',polar:'#1D4ED8',ionic:'#C2410C'},seg=1.7,n=P.length,total=n*seg+3.5;
+function drawNode(i,hot,pop,glow){var nd=N[i],q=pos[i],w=nd.leaf?bw*0.8:bw,h=46,col=nd.leaf?(COL[nd.cls]||D.primary):D.primary;
+  g.save();g.translate(q.x,q.y);g.scale(pop,pop);if(glow){g.shadowColor=col;g.shadowBlur=glow;}
+  rr(-w/2,-h/2,w,h,14);g.fillStyle=hot?col:D.box;g.fill();g.shadowBlur=0;g.lineWidth=hot?3:2;g.strokeStyle=col;g.stroke();
+  g.fillStyle=hot?(nd.leaf?'#FFFFFF':D.btn):(nd.leaf?col:D.text);g.font='bold 14px system-ui,Arial';g.textAlign='center';g.textBaseline='middle';
+  g.fillText(nd.leaf?(D.labels[nd.cls]||nd.cls):nd.f+' \u2264 '+nd.t+' ?',0,1);g.restore();}
 function frame(ts){
-  if(tPrev===null)tPrev=ts;var dt=(ts-tPrev)/1000;tPrev=ts;if(auto)ay+=dt*0.5;
-  g.clearRect(0,0,W,H);var q=pts.map(function(p){var r=proj(p);r.cat=p.cat;r.ix=p.ix;return r;});
-  g.lineWidth=1.2;g.strokeStyle=D.text;g.globalAlpha=0.25;
-  for(var a=0;a<q.length;a++)for(var b=a+1;b<q.length;b++){var d=Math.abs(q[a].ix[0]-q[b].ix[0])+Math.abs(q[a].ix[1]-q[b].ix[1])+Math.abs(q[a].ix[2]-q[b].ix[2]);
-    if(d===1){g.beginPath();g.moveTo(q[a].X,q[a].Y);g.lineTo(q[b].X,q[b].Y);g.stroke();}}
-  g.globalAlpha=1;
-  q.sort(function(u,v){return u.Z-v.Z;});
-  q.forEach(function(p){var r=(p.cat?15:22)*p.S,col=p.cat?'#3B82F6':'#F97316';
-    var gr=g.createRadialGradient(p.X-r*0.35,p.Y-r*0.35,r*0.1,p.X,p.Y,r);gr.addColorStop(0,'rgba(255,255,255,0.8)');gr.addColorStop(0.35,col);gr.addColorStop(1,col);
-    g.beginPath();g.arc(p.X,p.Y,r,0,TAU);g.fillStyle=gr;g.fill();});
+  if(t0===null)t0=ts;var t=((ts-t0)/1000)%total;g.clearRect(0,0,W,H);
+  var fin=t>=n*seg,idx=fin?n-1:Math.floor(t/seg),loc=fin?seg:t-idx*seg,mv=idx===0?1:ease(loc/0.9),R={},s;
+  for(s=0;s<idx;s++)R[P[s]]=1;if(mv>=1)R[P[idx]]=1;
+  for(var i=0;i<N.length;i++){var nd=N[i];if(nd.leaf)continue;
+    [[nd.l,'yes'],[nd.r,'no']].forEach(function(c){var a=pos[i],b=pos[c[0]],full=R[i]&&R[c[0]],part=(idx>0&&P[idx-1]===i&&P[idx]===c[0]&&mv<1)?mv:0;
+      g.lineCap='round';g.strokeStyle=D.text;g.globalAlpha=0.3;g.lineWidth=2;g.beginPath();g.moveTo(a.x,a.y+23);g.lineTo(b.x,b.y-23);g.stroke();g.globalAlpha=1;
+      var f=full?1:part;if(f>0){g.strokeStyle=D.primary;g.lineWidth=6;g.beginPath();g.moveTo(a.x,a.y+23);g.lineTo(lerp(a.x,b.x,f),lerp(a.y+23,b.y-23,f));g.stroke();}
+      g.fillStyle=(full||part)?D.primary:D.text;g.globalAlpha=(full||part)?1:0.6;g.font='bold 13px system-ui,Arial';g.textAlign='center';
+      g.fillText(c[1],(a.x+b.x)/2+(c[1]==='yes'?-18:18),(a.y+b.y)/2);g.globalAlpha=1;});}
+  for(var i=0;i<N.length;i++){var pop=1,glow=0;
+    if(R[i]&&i===P[idx]&&idx>0&&!fin)pop=1+0.1*Math.sin(Math.min(1,(loc-0.9)/0.4)*Math.PI);
+    if(fin&&i===P[n-1])glow=14+10*Math.sin(t*6);
+    drawNode(i,!!R[i],pop,glow);
+    if(R[i]&&!N[i].leaf&&D.vals[i]!==undefined){g.fillStyle=D.primary;g.font='bold 13px system-ui,Arial';g.textAlign='center';g.fillText('your pair: '+D.vals[i],pos[i].x,pos[i].y+38);}}
+  var tp=idx===0?pos[P[0]]:{x:lerp(pos[P[idx-1]].x,pos[P[idx]].x,mv),y:lerp(pos[P[idx-1]].y,pos[P[idx]].y,mv)};
+  var ts2=idx===0?ease(t/0.6):1,ty=tp.y-40;g.save();g.translate(tp.x,ty);g.scale(ts2,ts2);g.shadowColor='#FACC15';g.shadowBlur=16;
+  g.font='bold 14px system-ui,Arial';var tw=g.measureText(D.pair).width+24;rr(-tw/2,-13,tw,26,13);g.fillStyle='#FDE047';g.fill();g.shadowBlur=0;g.lineWidth=2;g.strokeStyle='#B45309';g.stroke();
+  g.fillStyle='#422006';g.textAlign='center';g.textBaseline='middle';g.fillText(D.pair,0,1);g.restore();
+  var msg;
+  if(fin)msg='Answer: '+(D.labels[N[P[n-1]].cls]||N[P[n-1]].cls);
+  else{var cur=(mv<1&&idx>0)?P[idx-1]:P[idx],nd=N[cur];
+    if(mv<1&&idx>0){var yes=P[idx]===nd.l;msg='Is '+nd.f+' \u2264 '+nd.t+'?  Your value '+D.vals[cur]+' \u2192 '+(yes?'YES':'NO');}
+    else msg='Question '+(idx+1)+': is '+nd.f+' \u2264 '+nd.t+' ?';}
+  note(msg);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 """
 
+JS_RULER = r"""
+var XA=50,XB=670,MAXV=3.5,BY=120,BH=48;
+function xs(v){return XA+(XB-XA)*Math.min(v,MAXV)/MAXV;}
+var Z=[[0,0.4,'#047857','Nonpolar'],[0.4,1.7,'#1D4ED8','Polar'],[1.7,MAXV,'#C2410C','Ionic']];
+function zoneCol(v){return v<=0.4?Z[0][2]:(v<1.7?Z[1][2]:Z[2][2]);}
+function frame(ts){
+  if(t0===null)t0=ts;var t=((ts-t0)/1000)%8;g.clearRect(0,0,W,H);
+  for(var i=0;i<3;i++){var z=Z[i],a=xs(z[0]),b=xs(z[1]);
+    g.save();rr(XA,BY,XB-XA,BH,14);g.clip();g.fillStyle=z[2];g.globalAlpha=0.9;g.fillRect(a,BY,b-a,BH);g.restore();
+    g.fillStyle='#FFFFFF';g.font='bold 15px system-ui,Arial';g.textAlign='center';g.textBaseline='middle';
+    if(b-a>60)g.fillText(z[3],(a+b)/2,BY+BH/2);}
+  g.fillStyle=D.text;g.font='13px system-ui,Arial';g.textAlign='center';
+  [[0,'0'],[0.4,'0.4'],[1.7,'1.7'],[MAXV,'3.5']].forEach(function(q){g.fillText(q[1],xs(q[0]),BY+BH+16);
+    g.globalAlpha=0.5;g.fillRect(xs(q[0])-0.75,BY+BH,1.5,6);g.globalAlpha=1;});
+  g.fillText('\u0394EN (difference in electronegativity)',(XA+XB)/2,BY+BH+38);
+  if(D.thr!==null){var tx=xs(D.thr);g.setLineDash([5,4]);g.strokeStyle=D.text;g.lineWidth=2;g.beginPath();g.moveTo(tx,BY-10);g.lineTo(tx,BY+BH+4);g.stroke();g.setLineDash([]);
+    g.fillStyle=D.text;g.font='bold 12px system-ui,Arial';g.textAlign='left';g.fillText('model cut-off '+D.thr.toFixed(2),tx+6,BY-16);}
+  var u=ease(t/1.6),v=D.den*u,px=xs(v),bounce=t>1.6?Math.abs(Math.sin((t-1.6)*8))*Math.exp(-(t-1.6)*2.2)*14:0,c=zoneCol(v),py=BY-10-bounce;
+  g.save();g.shadowColor=c;g.shadowBlur=14;g.beginPath();g.moveTo(px,BY-2);g.lineTo(px-11,py-14);g.lineTo(px+11,py-14);g.closePath();g.fillStyle=c;g.fill();g.restore();
+  g.lineWidth=2.5;g.strokeStyle='#FFFFFF';g.beginPath();g.moveTo(px,BY-2);g.lineTo(px-11,py-14);g.lineTo(px+11,py-14);g.closePath();g.stroke();
+  var lb=D.pair+'   \u0394EN = '+v.toFixed(2);g.font='bold 15px system-ui,Arial';var w=g.measureText(lb).width+26,lx=Math.max(w/2+6,Math.min(W-w/2-6,px));
+  rr(lx-w/2,py-58,w,30,15);g.fillStyle=D.box;g.fill();g.lineWidth=2;g.strokeStyle=c;g.stroke();
+  g.fillStyle=D.text;g.textAlign='center';g.textBaseline='middle';g.fillText(lb,lx,py-43);
+  note(D.msg);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+"""
+
+def _data(**kw):
+    d = {"text": col["text"], "box": col["box"], "primary": col["primary"], "btn": _button_text(col["primary"])}
+    d.update(kw)
+    return d
+
+def _canvas(w, h):
+    return '<canvas id="c" width="%d" height="%d" style="width:100%%;max-width:%dpx;height:auto"></canvas>' % (w, h, w)
+
 def _w_electrons(lo, hi, ml, den):
-    data = {"lo": lo, "hi": hi, "type": ml, "den": den, "text": col["text"]}
-    inner = '<canvas id="c" width="720" height="300" style="width:100%;max-width:720px;height:auto"></canvas>'
-    return _page(inner, JS_ELECTRONS, data, col["text"])
+    return _page(_canvas(720, 320), JS_COMMON + JS_ELECTRONS, _data(lo=lo, hi=hi, type=ml, den=den, en1=ELEMENTS[lo][1], en2=ELEMENTS[hi][1]), col["text"])
 
 def _w_tug(lo, hi, den):
-    data = {"lo": lo, "hi": hi, "den": den, "en1": ELEMENTS[lo][1], "en2": ELEMENTS[hi][1], "text": col["text"]}
-    inner = '<canvas id="c" width="720" height="240" style="width:100%;max-width:720px;height:auto"></canvas>'
-    return _page(inner, JS_TUG, data, col["text"])
+    return _page(_canvas(720, 250), JS_COMMON + JS_TUG,
+                 _data(lo=lo, hi=hi, den=den, en1=ELEMENTS[lo][1], en2=ELEMENTS[hi][1]), col["text"])
 
-def _w_tree(f):
-    # Animation only: a simple delta-EN rule. The trained model is not used or changed here.
-    den = round(float(f[2]), 2)
-    nodes = [{"leaf": False, "f": "ΔEN", "t": 1.7, "l": 1, "r": 2},
-             {"leaf": True, "cls": "ionic"},
-             {"leaf": False, "f": "ΔEN", "t": 0.5, "l": 3, "r": 4},
-             {"leaf": True, "cls": "polar"},
-             {"leaf": True, "cls": "nonpolar"}]
-    path = [0, 1] if den > 1.7 else ([0, 2, 3] if den > 0.5 else [0, 2, 4])
-    vals = {i: den for i in path if not nodes[i]["leaf"]}
-    data = {"nodes": nodes, "path": path, "vals": vals, "text": col["text"],
-            "box": col["box"], "primary": col["primary"], "btn": _button_text(col["primary"])}
-    inner = ('<div id="t"></div><div id="m" style="text-align:center;font-size:16px;margin-top:4px"></div>')
-    return _page(inner, JS_TREE, data, col["text"])
+def _w_ruler(lo, hi, den, rule, ml):
+    thr = next((round(float(model.tree_.threshold[i]), 3) for i in range(model.tree_.node_count)
+                if model.tree_.children_left[i] != -1 and int(model.tree_.feature[i]) == 2), None)
+    msg = f"Simple rule: {LABELS[rule]}.  Model: {LABELS[ml]}."
+    if rule != ml:
+        msg += " The model also checks for a metal."
+    return _page(_canvas(720, 300), JS_COMMON + JS_RULER,
+                 _data(pair=f"{lo} \u2013 {hi}", den=den, thr=thr, msg=msg), col["text"])
 
-def _w_lattice():
-    data = {"text": col["text"]}
-    inner = ('<canvas id="c" width="720" height="360" style="width:100%;max-width:720px;height:auto;cursor:grab;touch-action:none"></canvas>'
-             '<div style="text-align:center;font-size:14px;margin-top:4px">'
-             '<span style="color:#3B82F6;font-weight:700">&#9679; Na&#8314;</span> (small) &nbsp;&nbsp; '
-             '<span style="color:#F97316;font-weight:700">&#11044; Cl&#8315;</span> (bigger) &nbsp;&nbsp; drag to rotate</div>')
-    return _page(inner, JS_LATTICE, data, col["text"])
+def _w_tree(f, pair):
+    tr = model.tree_
+    nodes = []
+    for i in range(tr.node_count):
+        if tr.children_left[i] == -1:
+            nodes.append({"leaf": True, "cls": str(model.classes_[tr.value[i][0].argmax()])})
+        else:
+            nodes.append({"leaf": False, "f": FEATURE_LABELS[int(tr.feature[i])],
+                          "t": round(float(tr.threshold[i]), 3),
+                          "l": int(tr.children_left[i]), "r": int(tr.children_right[i])})
+    path = model.decision_path(pd.DataFrame([f], columns=FEATURES)).indices.tolist()
+    vals = {i: round(float(f[int(tr.feature[i])]), 2) for i in path if not nodes[i]["leaf"]}
+    return _page(_canvas(720, 380), JS_COMMON + JS_TREE,
+                 _data(nodes=nodes, path=[int(i) for i in path], vals=vals, pair=pair, labels=LABELS), col["text"])
 
 def _show(html, height):
     try:
@@ -349,26 +411,26 @@ def show_animations(a, b, ml, f):
     lo, hi = _ordered(a, b)
     den = f[2]
     st.subheader("See it happen")
-    t1, t2, t3, t4 = st.tabs(["⚡ Electrons", "🪢 Tug of war", "🌳 Decision tree", "🧊 NaCl crystal (3D)"])
+    t1, t2, t3, t4 = st.tabs(["⚡ Electrons", "🪢 Tug of war", "🌳 Decision tree", "📏 ΔEN scale"])
     with t1:
+        en1, en2 = ELEMENTS[lo][1], ELEMENTS[hi][1]
         if ml == "ionic":
-            st.markdown(f"**What you are seeing:** {lo} pulls on electrons far less than {hi}. {hi} wins the tug-of-war completely, so an electron moves over. {lo} becomes a positive ion and {hi} a negative ion. The opposite charges attract, and that attraction is the **ionic bond**.")
+            st.markdown(f"**What you are seeing:** {hi} (EN {en2:.2f}) has a much higher electronegativity than {lo} (EN {en1:.2f}), so ΔEN = {den:.2f}. The bigger arrow on {hi} shows its stronger pull on the valence electron. {lo} **loses** the electron (**oxidation**) and becomes a **cation** (+). {hi} **gains** it (**reduction**) and becomes an **anion** (−). The **electrostatic attraction** between the oppositely charged ions is the **ionic bond**.")
         elif ml == "polar":
-            st.markdown(f"**What you are seeing:** {hi} pulls harder than {lo}, so the shared electron cloud sits closer to {hi}. {hi} gets a partial negative charge (δ−) and {lo} a partial positive charge (δ+). No electron fully leaves, so the bond is **polar covalent**.")
+            st.markdown(f"**What you are seeing:** {lo} and {hi} **share valence electrons**, but {hi} (EN {en2:.2f}) pulls harder than {lo} (EN {en1:.2f}), as the bigger arrow shows. The **electron density** shifts toward {hi}, giving it a partial negative charge (**δ−**) and {lo} a partial positive charge (**δ+**). This separation of charge is a **dipole moment**. No electron is fully transferred, so the bond is **polar covalent**.")
         else:
-            st.markdown(f"**What you are seeing:** {lo} and {hi} pull on the shared electrons about equally, so the electron cloud stays in the middle. No charges appear: a **nonpolar covalent** bond.")
-        _show(_w_electrons(lo, hi, ml, den), 330)
+            st.markdown(f"**What you are seeing:** {lo} (EN {en1:.2f}) and {hi} (EN {en2:.2f}) pull on the shared valence electrons almost equally (ΔEN = {den:.2f}). The **electron density** stays evenly distributed between the nuclei, so there is no **dipole** and no partial charges: a **nonpolar covalent** bond.")
+        _show(_w_electrons(lo, hi, ml, den), 345)
     with t2:
         st.markdown(f"**What you are seeing:** electronegativity (EN) is how hard an atom pulls shared electrons, like a player in a tug-of-war. Each arrow is one atom's pull, and the red knot moves toward the stronger atom. The bigger the difference ΔEN = {den:.2f}, the further the knot moves. The common cut-offs are 0.4 and 1.7, but they are conventions, not physical laws.")
-        _show(_w_tug(lo, hi, den), 270)
+        _show(_w_tug(lo, hi, den), 265)
     with t3:
-        st.markdown("**What you are seeing:** a simple ΔEN rule. Above 1.7 is ionic; otherwise the bond is covalent, polar above 0.5 and nonpolar at 0.5 or below. The prediction above comes from the trained model, so the two can differ.")
-        _show(_w_tree(f), 400)
+        st.markdown("**What you are seeing:** this is the real tree the model learned from the 70 examples. Watch your pair (the yellow tag) travel down it one yes/no question at a time. The box where it stops is the prediction.")
+        _show(_w_tree(f, f"{lo} – {hi}"), 400)
+
     with t4:
-        if ml != "ionic":
-            st.caption("Your pair is not ionic, so this tab shows NaCl, the standard ionic example.")
-        st.markdown("**What you are seeing:** ionic compounds are not single pairs of atoms. The ions pack into a repeating 3D lattice where every Na⁺ is surrounded by six Cl⁻ and every Cl⁻ by six Na⁺. Cl⁻ is drawn bigger because it is a bigger ion. Other ionic compounds can have different ratios (for example MgCl₂).")
-        _show(_w_lattice(), 410)
+        st.markdown(f"**What you are seeing:** the bond type depends on ΔEN, the difference in electronegativity. On the scale, ΔEN < 0.4 is usually nonpolar covalent, 0.4 to 1.7 polar covalent, and above 1.7 ionic. These cut-offs are conventions, not physical laws. The dashed line is the cut-off the model learned from the 70 examples, and the model also checks for a metal, so its answer can differ from the simple rule (for example H–F).")
+        _show(_w_ruler(lo, hi, den, simple_rule(den), ml), 320)
 
 
 st.set_page_config(page_title="Bond Predictor", page_icon="⚛️", initial_sidebar_state="expanded")
@@ -379,6 +441,9 @@ THEMES = {
     "Midnight": {"primary": "#2DD4BF", "bg": "#0E1626", "box": "#16233A", "text": "#E5ECF6"},
     "Sunset":   {"primary": "#C2410C", "bg": "#FFF4EA", "box": "#FFFFFF", "text": "#3B1F14"},
     "Violet":   {"primary": "#6D28D9", "bg": "#F3EFFA", "box": "#FFFFFF", "text": "#231942"},
+    "Forest":   {"primary": "#15803D", "bg": "#EEF6F0", "box": "#FFFFFF", "text": "#14301F"},
+    "Rose":     {"primary": "#BE185D", "bg": "#FFF1F5", "box": "#FFFFFF", "text": "#4A1A2C"},
+    "Nebula":   {"primary": "#A78BFA", "bg": "#120B24", "box": "#1F1538", "text": "#EDE9FE"},
 }
 
 def _lum(h):
@@ -392,18 +457,25 @@ def _button_text(primary):
     return "#FFFFFF" if 1.05 / (l + 0.05) >= (l + 0.05) / (_lum("#0B1220") + 0.05) else "#0B1220"
 
 with st.sidebar:
-    st.header("Theme")
-    choice = st.radio("Choose a theme", list(THEMES) + ["Custom"])
+    st.markdown("### 🎨 Theme")
+    choice = st.selectbox("Theme", list(THEMES) + ["Custom"], label_visibility="collapsed")
     if choice == "Custom":
         base = THEMES["Ocean"]
-        col = {
-            "primary": st.color_picker("Button color", base["primary"]),
-            "bg": st.color_picker("Page background", base["bg"]),
-            "box": st.color_picker("Boxes and menus", base["box"]),
-            "text": st.color_picker("Text color", base["text"]),
-        }
+        with st.expander("Pick your colors", expanded=True):
+            col = {
+                "primary": st.color_picker("Buttons", base["primary"]),
+                "bg": st.color_picker("Page", base["bg"]),
+                "box": st.color_picker("Boxes", base["box"]),
+                "text": st.color_picker("Text", base["text"]),
+            }
     else:
         col = THEMES[choice]
+    st.markdown(
+        "<div style='display:flex;gap:8px;margin-top:6px'>"
+        + "".join(f"<span style='width:26px;height:26px;border-radius:50%;background:{col[k]};"
+                  "border:2px solid rgba(128,128,128,.45);display:inline-block'></span>"
+                  for k in ("primary", "bg", "box", "text"))
+        + "</div>", unsafe_allow_html=True)
 
 _css = """
 .stApp {background-color: @BG@;}
@@ -416,7 +488,11 @@ div[data-baseweb="select"] > div {background-color: @BOX@;}
 div[data-baseweb="select"] * {color: @TEXT@;}
 div[data-baseweb="popover"] ul {background-color: @BOX@;}
 div[data-baseweb="popover"] li, div[data-baseweb="popover"] li * {color: @TEXT@;}
-section[data-testid="stSidebar"] {background-color: @BOX@;}
+section[data-testid="stSidebar"] {background-color: @BOX@; border-right: 1px solid rgba(128,128,128,.25);}
+section[data-testid="stSidebar"] > div {padding-top: 1rem;}
+section[data-testid="stSidebar"] h3 {margin-bottom: 4px; font-size: 1.15rem;}
+button[data-baseweb="tab"] p {color: @TEXT@;}
+div[data-baseweb="tab-highlight"] {background-color: @PRIMARY@;}
 [data-testid="stMetric"], [data-testid="stExpander"] {background-color: @BOX@; padding: 8px; border-radius: 10px;}
 """
 for _k, _v in (("@BTNTEXT@", _button_text(col["primary"])), ("@PRIMARY@", col["primary"]),
