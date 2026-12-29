@@ -394,7 +394,7 @@ def show_animations(a, b, ml, f):
     lo, hi = _ordered(a, b)
     den = f[2]
     st.subheader("See it happen")
-    t1, t2, t3, t4 = st.tabs(["⚡ Electrons", "🪢 Tug of war", "🌳 How bonds are classified (simplified)", "🧊 NaCl crystal (3D)"])
+    t1, t2, t3, t4 = st.tabs(["⚡ Electrons", "🪢 Tug of war", "🌳 Simple Decision Tree", "🧊 NaCl crystal (3D)"])
     with t1:
         if ml == "ionic":
             st.markdown(f"**What you are seeing:** {lo} pulls on electrons far less than {hi}. {hi} wins the tug-of-war completely, so an electron moves over. {lo} becomes a positive ion and {hi} a negative ion. The opposite charges attract, and that attraction is the **ionic bond**.")
@@ -414,9 +414,9 @@ def show_animations(a, b, ml, f):
             st.caption("Your pair is not ionic, so this tab shows NaCl, the standard ionic example.")
         st.markdown("**What you are seeing:** ionic compounds are not single pairs of atoms. The ions pack into a repeating 3D lattice where every Na⁺ is surrounded by six Cl⁻ and every Cl⁻ by six Na⁺. Cl⁻ is drawn bigger because it is a bigger ion. Other ionic compounds can have different ratios (for example MgCl₂).")
         _show(_w_lattice(), 410)
-    st.subheader("🌳 Decision tree")
-    st.markdown("**What you are seeing:** this is the real tree the model learned from the 70 examples. Your pair travels down it one yes/no question at a time, and the box where it stops is the prediction. The numbers under the boxes are your pair's values. The first question is only about metals: if the lower-EN atom is a metal, the answer is ionic straight away. If not, the tree checks ΔEN to choose between nonpolar and polar.")
-    _show(_w_model_tree(f), 400)
+    with st.expander("🌳 Decision tree", expanded=False):
+        st.markdown("**What you are seeing:** this is the real tree the model learned from the 70 examples. Your pair travels down it one yes/no question at a time, and the box where it stops is the prediction. The numbers under the boxes are your pair's values. The first question is only about metals: if the lower-EN atom is a metal, the answer is ionic straight away. If not, the tree checks ΔEN to choose between nonpolar and polar.")
+        _show(_w_model_tree(f), 400)
 
 
 st.set_page_config(page_title="Bond Predictor", page_icon="⚛️", initial_sidebar_state="expanded")
